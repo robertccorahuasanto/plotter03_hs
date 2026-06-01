@@ -1,1 +1,773 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>BLE Heart-Sound Plotter v9 (Web Bluetooth, 2.5 kSPS PCG)</title>
+  <style>
+    :root{
+      --bg:#0b0f14;
+      --panel:#121a23;
+      --muted:#9bb0c5;
+      --fg:#e7eef6;
+      --grid:rgba(255,255,255,.10);
+      --accent:#48b0ff;
+      --warn:#ffb020;
+      --bad:#ff4d4d;
+      --ok:#5cff8a;
+      --shadow:0 10px 30px rgba(0,0,0,.35);
+      --radius:16px;
+    }
+    [data-theme="light"]{
+      --bg:#f6f8fb;
+      --panel:#ffffff;
+      --muted:#546a80;
+      --fg:#0b1724;
+      --grid:rgba(0,0,0,.10);
+      --accent:#0077ff;
+      --warn:#b86a00;
+      --bad:#cc1f1f;
+      --ok:#0f8f3b;
+      --shadow:0 10px 30px rgba(0,0,0,.10);
+    }
 
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+      background: radial-gradient(1200px 600px at 20% -10%, rgba(72,176,255,.25), transparent 60%),
+                  radial-gradient(900px 500px at 110% 10%, rgba(92,255,138,.14), transparent 60%),
+                  var(--bg);
+      color:var(--fg);
+    }
+    .wrap{max-width:1100px;margin:18px auto;padding:0 14px 22px;}
+    .top{
+      display:flex;align-items:flex-start;justify-content:space-between;gap:12px;
+      margin-bottom:12px;
+    }
+    .title{display:flex;flex-direction:column;gap:2px;}
+    h1{font-size:18px;margin:0;letter-spacing:.2px}
+    .sub{font-size:12px;color:var(--muted);line-height:1.4}
+    .panel{
+      background:linear-gradient(180deg, rgba(255,255,255,.04), transparent 40%),
+                 var(--panel);
+      border:1px solid rgba(255,255,255,.06);
+      border-radius:var(--radius);
+      box-shadow:var(--shadow);
+    }
+    [data-theme="light"] .panel{
+      border:1px solid rgba(0,0,0,.07);
+      background:linear-gradient(180deg, rgba(0,0,0,.02), transparent 40%),
+                 var(--panel);
+    }
+    .controls{
+      padding:12px;
+      display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;
+    }
+    .controls-left,.controls-right{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+    button{
+      border:1px solid rgba(255,255,255,.10);
+      background:rgba(255,255,255,.06);
+      color:var(--fg);
+      padding:10px 12px;
+      border-radius:12px;
+      cursor:pointer;
+      font-weight:600;
+      letter-spacing:.2px;
+      transition: transform .05s ease, background .2s ease, border-color .2s ease;
+      user-select:none;
+    }
+    [data-theme="light"] button{border-color:rgba(0,0,0,.10);background:rgba(0,0,0,.03)}
+    button:hover{background:rgba(255,255,255,.10)}
+    [data-theme="light"] button:hover{background:rgba(0,0,0,.06)}
+    button:active{transform:translateY(1px)}
+    button.primary{
+      background:linear-gradient(180deg, rgba(72,176,255,.22), rgba(72,176,255,.08));
+      border-color:rgba(72,176,255,.35);
+    }
+    button.danger{
+      background:linear-gradient(180deg, rgba(255,77,77,.22), rgba(255,77,77,.08));
+      border-color:rgba(255,77,77,.35);
+    }
+    button:disabled{opacity:.55; cursor:not-allowed;}
+
+    .pill{
+      font-size:12px;
+      padding:8px 10px;
+      border-radius:999px;
+      border:1px solid rgba(255,255,255,.10);
+      background:rgba(255,255,255,.04);
+      color:var(--muted);
+      display:flex;gap:8px;align-items:center;
+      white-space:nowrap;
+    }
+    [data-theme="light"] .pill{border-color:rgba(0,0,0,.10);background:rgba(0,0,0,.03)}
+    .dot{width:8px;height:8px;border-radius:50%;}
+    .dot.ok{background:var(--ok)}
+    .dot.bad{background:var(--bad)}
+    .dot.warn{background:var(--warn)}
+
+    .grid{display:grid;grid-template-columns: 1fr;gap:12px;}
+    .plot-panel{padding:12px}
+    .plot-head{
+      display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;
+      margin-bottom:10px;
+    }
+    .plot-title{font-weight:800;font-size:13px}
+    .plot-meta{font-size:12px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap}
+    .plot{
+      width:100%;
+      height:360px;
+      border-radius:14px;
+      background:rgba(0,0,0,.12);
+      border:1px solid rgba(255,255,255,.06);
+      display:block;
+    }
+    [data-theme="light"] .plot{background:rgba(0,0,0,.03);border-color:rgba(0,0,0,.08)}
+    .plot.small{height:220px}
+
+    .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+    label{font-size:12px;color:var(--muted)}
+    input[type="number"]{
+      width:88px;
+      padding:9px 10px;
+      border-radius:12px;
+      border:1px solid rgba(255,255,255,.10);
+      background:rgba(255,255,255,.04);
+      color:var(--fg);
+      outline:none;
+    }
+    [data-theme="light"] input[type="number"]{border-color:rgba(0,0,0,.10);background:rgba(0,0,0,.03)}
+
+    .footer{margin-top:10px;font-size:12px;color:var(--muted);line-height:1.4;}
+    code{
+      background:rgba(255,255,255,.06);
+      padding:2px 6px;border-radius:8px;
+      border:1px solid rgba(255,255,255,.10);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size:12px;
+    }
+    [data-theme="light"] code{background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.10)}
+  </style>
+</head>
+
+<body data-theme="dark">
+  <div class="wrap">
+    <div class="top">
+      <div class="title">
+        <h1>BLE Heart-Sound Plotter v9 — 2.5 kSPS (PCG)</h1>
+        <div class="sub">
+          v9 frames: <code>[float32 t_start] + [15 × int16 V]</code> = 34 B, dt=<code>1/2500 s</code>, V = raw/10000. Band: <code>20–600 Hz</code>, 60/120 Hz notched. Diag: <code>u16,u16,u16,u16</code>.
+          <br/>Tip: Use <b>Chrome on Android</b> + HTTPS. Set <code>DECIM</code> here to match the firmware.
+        </div>
+      </div>
+
+      <div class="pill" id="statusPill">
+        <span class="dot bad" id="statusDot"></span>
+        <span id="statusText">Disconnected</span>
+      </div>
+    </div>
+
+    <div class="panel controls">
+      <div class="controls-left">
+        <button class="primary" id="btnConnect">Connect BLE</button>
+        <button class="danger" id="btnDisconnect" disabled>Disconnect</button>
+        <button id="btnClear" disabled>Clear</button>
+        <button id="btnSave" disabled>Save CSV</button>
+        <button id="btnTheme">Toggle Theme</button>
+      </div>
+
+      <div class="controls-right">
+        <div class="row">
+          <label for="namePrefix">Name prefix</label>
+          <input id="namePrefix" type="text" value="Feather52" style="width:140px" />
+        </div>
+        <div class="row">
+          <label for="timeWindow">Window (s)</label>
+          <input id="timeWindow" type="number" min="0.01" max="120" step="0.01" value="2">
+        </div>
+        <div class="pill"><span>Rate:</span><b id="rateHz">0</b><span>samp/s</span></div>
+        <div class="pill"><span>Packets:</span><b id="packetCount">0</b></div>
+        <div class="pill"><span>Notif:</span><b id="notifSize">--</b></div>
+        <div class="pill"><span>Held:</span><b id="heldCount">0</b></div>
+        <div class="pill"><span id="diagText">Interval: --</span></div>
+      </div>
+    </div>
+
+    <div class="grid" style="margin-top:12px;">
+      <div class="panel plot-panel">
+        <div class="plot-head">
+          <div class="plot-title">Heart Sound (V) — 20–600 Hz band-pass</div>
+          <div class="plot-meta">
+            <span>Y auto-range (recent)</span>
+            <span>•</span>
+            <span>X: seconds</span>
+          </div>
+        </div>
+        <canvas class="plot" id="plotRaw"></canvas>
+      </div>
+
+      <div class="panel plot-panel">
+        <div class="plot-head">
+          <div class="plot-title">Baseline Removed (shifted ≥ 0)</div>
+          <div class="plot-meta">
+            <span>EMA baseline</span>
+            <span>•</span>
+            <span>mostly redundant (HP already on device)</span>
+          </div>
+        </div>
+        <canvas class="plot small" id="plotProc"></canvas>
+      </div>
+    </div>
+
+    <div class="footer">
+      Service: <code>cddf1000-30f7-4671-8b43-5e40ba53514a</code> •
+      Voltage: <code>cddf1002-30f7-4671-8b43-5e40ba53514a</code> •
+      Diag: <code>cddf1003-30f7-4671-8b43-5e40ba53514a</code>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // ====== BLE UUIDs (unchanged — firmware kept the same UUIDs) ======
+  const SERVICE_UUID      = "cddf1000-30f7-4671-8b43-5e40ba53514a";
+  const VOLTAGE_CHAR_UUID = "cddf1002-30f7-4671-8b43-5e40ba53514a";
+  const DIAG_CHAR_UUID    = "cddf1003-30f7-4671-8b43-5e40ba53514a";
+
+  // ====== v9 frame format ======
+  // These MUST match the firmware. Firmware samples at 20 kHz, band-passes for
+  // heart sounds (~20–600 Hz), then decimates by DECIM before sending.
+  //   DECIM = 8 -> SAMPLES_PER_PACKET = 15, FRAME_SIZE = 34, rate = 2500 Hz
+  // Frame = [float32 t_start] + [SAMPLES_PER_PACKET × int16 V],  V = raw/10000.
+  const FS_IN              = 20000;                          // device ADC rate
+  const DECIM              = 8;                              // <-- match firmware
+  const SAMPLES_PER_PACKET = 120 / DECIM;                    // 15
+  const HEADER_BYTES       = 4;                              // float32 t_start
+  const SAMPLE_BYTES       = 2;                              // int16
+  const FRAME_SIZE         = HEADER_BYTES + SAMPLES_PER_PACKET * SAMPLE_BYTES; // 34
+  const SAMPLE_RATE_HZ     = FS_IN / DECIM;                  // 2500 Hz output
+  const SAMPLE_DT          = 1 / SAMPLE_RATE_HZ;             // 0.0004 s
+  const OUTPUT_SCALE       = 10000.0;                        // int16 -> volts
+
+  // ====== Memory cap ======
+  // At 20 kHz the data arrays grow by 20,000 entries/sec. Keep a bounded
+  // history so the page doesn't run out of memory or freeze. Trim in big
+  // chunks (amortized cheap) rather than per-sample.
+  const MAX_RETENTION_SEC = 30;
+  const MAX_POINTS        = SAMPLE_RATE_HZ * MAX_RETENTION_SEC; // 600,000
+  const TRIM_CHUNK        = SAMPLE_RATE_HZ * 5;                 // drop 5 s at a time
+
+  // ====== UI ======
+  const el = (id) => document.getElementById(id);
+  const btnConnect = el("btnConnect");
+  const btnDisconnect = el("btnDisconnect");
+  const btnClear = el("btnClear");
+  const btnSave = el("btnSave");
+  const btnTheme = el("btnTheme");
+  const namePrefixInput = el("namePrefix");
+  const timeWindowInput = el("timeWindow");
+
+  const statusDot = el("statusDot");
+  const statusText = el("statusText");
+  const rateHz = el("rateHz");
+  const packetCountEl = el("packetCount");
+  const notifSizeEl = el("notifSize");
+  const heldCountEl = el("heldCount");
+  const diagTextEl = el("diagText");
+
+  const canvasRaw = el("plotRaw");
+  const canvasProc = el("plotProc");
+  const ctxRaw = canvasRaw.getContext("2d");
+  const ctxProc = canvasProc.getContext("2d");
+
+  function setStatus(mode, text){
+    statusText.textContent = text;
+    statusDot.className = "dot " + (mode === "ok" ? "ok" : mode === "warn" ? "warn" : "bad");
+  }
+
+  // ====== Data buffers ======
+  const tAll = [];
+  const vAll = [];
+  const pAll = [];
+
+  function getTimeWindow(){
+    const v = Number(timeWindowInput.value);
+    return (Number.isFinite(v) && v > 0) ? v : 2;
+  }
+
+  function trimIfNeeded(){
+    if (tAll.length > MAX_POINTS + TRIM_CHUNK){
+      const drop = tAll.length - MAX_POINTS;
+      tAll.splice(0, drop);
+      vAll.splice(0, drop);
+      pAll.splice(0, drop);
+      heldCountEl.textContent = String(tAll.length);
+    }
+  }
+
+  // ====== Baseline removal ======
+  // Time constant ≈ 0.8 s (matches the feel of the old 125 Hz / alpha=0.01).
+  // alpha = 1 / (tau * fs). Note: the firmware already high-passes at 50 Hz,
+  // so this second plot is largely redundant now — kept for compatibility.
+  let baseline = null;
+  const BASELINE_ALPHA = 1 / (0.8 * SAMPLE_RATE_HZ);
+  function processSample(v){
+    if (baseline === null) baseline = v;
+    baseline = (1 - BASELINE_ALPHA) * baseline + BASELINE_ALPHA * v;
+    return v - baseline;
+  }
+
+  // ====== Rate tracking ======
+  let lastRateCheck = performance.now();
+  let lastSampleCount = 0;
+  let totalSamples = 0;   // monotonic counter (survives trimming)
+  function updateRateUI(){
+    const now = performance.now();
+    if (now - lastRateCheck >= 1000){
+      const hz = totalSamples - lastSampleCount;
+      rateHz.textContent = String(hz);
+      lastSampleCount = totalSamples;
+      lastRateCheck = now;
+    }
+  }
+
+  // ====== RX buffering ======
+  let rxBuf = new Uint8Array(0);
+  function appendToRxBuf(chunk){
+    const merged = new Uint8Array(rxBuf.length + chunk.length);
+    merged.set(rxBuf, 0);
+    merged.set(chunk, rxBuf.length);
+    rxBuf = merged;
+  }
+  function dropFromRxBuf(n){
+    rxBuf = rxBuf.slice(n);
+  }
+  function parseFramesFromRxBuf(){
+    while (rxBuf.length >= FRAME_SIZE){
+      const frame = rxBuf.slice(0, FRAME_SIZE);
+      dropFromRxBuf(FRAME_SIZE);
+
+      const dv = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+      const tStart = dv.getFloat32(0, true);
+      for (let i = 0; i < SAMPLES_PER_PACKET; i++){
+        // int16 little-endian, then scale back to volts
+        const raw = dv.getInt16(HEADER_BYTES + i * SAMPLE_BYTES, true);
+        const v = raw / OUTPUT_SCALE;
+        const t = tStart + i * SAMPLE_DT;
+        tAll.push(t);
+        vAll.push(v);
+        pAll.push(processSample(v));
+        totalSamples++;
+      }
+    }
+    trimIfNeeded();
+  }
+
+  // ====== Plotting ======
+  function resizeCanvasToDisplaySize(canvas){
+    const {width, height} = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.floor(width * dpr));
+    const h = Math.max(1, Math.floor(height * dpr));
+    if (canvas.width !== w || canvas.height !== h){
+      canvas.width = w; canvas.height = h;
+      return true;
+    }
+    return false;
+  }
+
+  // Loop-based min/max. (Math.min(...arr) with a spread CRASHES — "Maximum
+  // call stack size exceeded" — once arr has ~100k+ entries, which happens
+  // instantly at 20 kHz. Never spread big arrays.)
+  function minMax(arr){
+    let mn = Infinity, mx = -Infinity;
+    for (let i = 0; i < arr.length; i++){
+      const v = arr[i];
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+    }
+    if (mn === Infinity){ mn = 0; mx = 1; }
+    return { mn, mx };
+  }
+
+  function drawAxes(ctx, w, h, padding, xLabel, yLabel){
+    const grid = getComputedStyle(document.body).getPropertyValue("--grid").trim();
+    const muted = getComputedStyle(document.body).getPropertyValue("--muted").trim();
+
+    ctx.clearRect(0,0,w,h);
+
+    ctx.strokeStyle = grid;
+    ctx.lineWidth = 1;
+    const nGrid = 6;
+    for (let i=0;i<=nGrid;i++){
+      const y = padding + (h-2*padding) * (i/nGrid);
+      ctx.beginPath(); ctx.moveTo(padding, y); ctx.lineTo(w-padding, y); ctx.stroke();
+    }
+    for (let i=0;i<=nGrid;i++){
+      const x = padding + (w-2*padding) * (i/nGrid);
+      ctx.beginPath(); ctx.moveTo(x, padding); ctx.lineTo(x, h-padding); ctx.stroke();
+    }
+
+    ctx.fillStyle = muted;
+    ctx.font = `${Math.round(12*(window.devicePixelRatio||1))}px ui-sans-serif, system-ui`;
+    ctx.textAlign = "left";
+    ctx.fillText(xLabel, padding, h - Math.max(6, padding*0.35));
+    ctx.save();
+    ctx.translate(Math.max(6, padding*0.35), padding);
+    ctx.rotate(-Math.PI/2);
+    ctx.textAlign = "left";
+    ctx.fillText(yLabel, 0, 0);
+    ctx.restore();
+
+    const theme = document.body.getAttribute("data-theme");
+    ctx.strokeStyle = (theme === "light") ? "rgba(0,0,0,.10)" : "rgba(255,255,255,.08)";
+    ctx.strokeRect(padding, padding, w-2*padding, h-2*padding);
+  }
+
+  // Draws directly from the full arrays over [startIdx, end), decimating to
+  // ~maxPts segments. Avoids slicing huge arrays every frame.
+  function drawLineRange(ctx, w, h, padding, xs, ys, startIdx, endIdx,
+                         xMin, xMax, yMin, yMax){
+    const accent = getComputedStyle(document.body).getPropertyValue("--accent").trim();
+
+    const plotW = (w - 2*padding);
+    const plotH = (h - 2*padding);
+    const xSpan = (xMax - xMin) || 1e-9;
+    const ySpan = (yMax - yMin) || 1e-9;
+
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = Math.max(1, (window.devicePixelRatio||1) * 1.25);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    ctx.beginPath();
+    let started = false;
+
+    const N = endIdx - startIdx;
+    const maxPts = 4000;
+    const step = Math.max(1, Math.floor(N / maxPts));
+
+    for (let i = startIdx; i < endIdx; i += step){
+      const x = xs[i], y = ys[i];
+      const px = padding + ( (x - xMin) / xSpan ) * plotW;
+      const py = padding + (1 - ( (y - yMin) / ySpan )) * plotH;
+      if (!started){ ctx.moveTo(px, py); started = true; }
+      else { ctx.lineTo(px, py); }
+    }
+    ctx.stroke();
+  }
+
+  function getWindowStart(){
+    if (tAll.length === 0) return -1;
+    const tw = getTimeWindow();
+    const tMax = tAll[tAll.length - 1];
+    const tMinTarget = tMax - tw;
+
+    let lo = 0, hi = tAll.length - 1;
+    while (lo < hi){
+      const mid = (lo + hi) >> 1;
+      if (tAll[mid] < tMinTarget) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+  }
+
+  // Reusable scratch for the processed (shifted) plot's y-extents.
+  function draw(){
+    resizeCanvasToDisplaySize(canvasRaw);
+    resizeCanvasToDisplaySize(canvasProc);
+
+    const padRaw = Math.round(26 * (window.devicePixelRatio||1));
+    const padProc = Math.round(26 * (window.devicePixelRatio||1));
+
+    drawAxes(ctxRaw, canvasRaw.width, canvasRaw.height, padRaw, "Time (s)", "Voltage (V)");
+    drawAxes(ctxProc, canvasProc.width, canvasProc.height, padProc, "Time (s)", "Processed (a.u.)");
+
+    const startIdx = getWindowStart();
+    if (startIdx < 0){
+      requestAnimationFrame(draw);
+      return;
+    }
+    const endIdx = tAll.length;
+    const tMin = tAll[startIdx];
+    const tMax = tAll[endIdx - 1];
+
+    // --- Filtered voltage plot (auto Y over the visible window) ---
+    let vmn = Infinity, vmx = -Infinity;
+    for (let i = startIdx; i < endIdx; i++){
+      const v = vAll[i];
+      if (v < vmn) vmn = v;
+      if (v > vmx) vmx = v;
+    }
+    if (vmn === Infinity){ vmn = -0.05; vmx = 0.05; }
+    const vmargin = (vmx - vmn) * 0.10 || 0.02;
+    // HP output is centered near 0 and can be negative — no 0..3.5 clamp now.
+    const rawYMin = vmn - vmargin;
+    const rawYMax = vmx + vmargin;
+
+    drawLineRange(ctxRaw, canvasRaw.width, canvasRaw.height, padRaw,
+                  tAll, vAll, startIdx, endIdx, tMin, tMax, rawYMin, rawYMax);
+
+    // --- Baseline-removed plot, shifted to >= 0 ---
+    let pmn = Infinity, pmx = -Infinity;
+    for (let i = startIdx; i < endIdx; i++){
+      const p = pAll[i];
+      if (p < pmn) pmn = p;
+      if (p > pmx) pmx = p;
+    }
+    if (pmn === Infinity){ pmn = 0; pmx = 1; }
+    const pYMin = 0;
+    const pYMax = ((pmx - pmn) * 1.10) || 1;
+
+    // Shift on the fly inside drawLineRange via a tiny wrapper: we draw pAll
+    // minus pmn by temporarily using a shifted accessor. Simplest: draw a
+    // shifted copy ONLY over the visible window (bounded by the time window,
+    // not the whole 30 s history).
+    drawShiftedRange(ctxProc, canvasProc.width, canvasProc.height, padProc,
+                     tAll, pAll, startIdx, endIdx, tMin, tMax, pYMin, pYMax, pmn);
+
+    updateRateUI();
+    requestAnimationFrame(draw);
+  }
+
+  // Like drawLineRange but subtracts `shift` from each y before plotting.
+  function drawShiftedRange(ctx, w, h, padding, xs, ys, startIdx, endIdx,
+                            xMin, xMax, yMin, yMax, shift){
+    const accent = getComputedStyle(document.body).getPropertyValue("--accent").trim();
+    const plotW = (w - 2*padding);
+    const plotH = (h - 2*padding);
+    const xSpan = (xMax - xMin) || 1e-9;
+    const ySpan = (yMax - yMin) || 1e-9;
+
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = Math.max(1, (window.devicePixelRatio||1) * 1.25);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    let started = false;
+
+    const N = endIdx - startIdx;
+    const maxPts = 4000;
+    const step = Math.max(1, Math.floor(N / maxPts));
+
+    for (let i = startIdx; i < endIdx; i += step){
+      const x = xs[i], y = ys[i] - shift;
+      const px = padding + ( (x - xMin) / xSpan ) * plotW;
+      const py = padding + (1 - ( (y - yMin) / ySpan )) * plotH;
+      if (!started){ ctx.moveTo(px, py); started = true; }
+      else { ctx.lineTo(px, py); }
+    }
+    ctx.stroke();
+  }
+
+  // ====== CSV ======
+  // NOTE: at 20 kHz this can be very large (30 s ≈ 600k rows ≈ tens of MB).
+  function downloadCSV(){
+    if (tAll.length === 0) return;
+    // tAll is already monotonically increasing, no need to sort.
+    let parts = ["Time,Voltage\n"];
+    const N = tAll.length;
+    // Build in chunks to keep string ops manageable.
+    let chunk = "";
+    for (let i = 0; i < N; i++){
+      chunk += tAll[i] + "," + vAll[i] + "\n";
+      if ((i & 8191) === 8191){ parts.push(chunk); chunk = ""; }
+    }
+    if (chunk) parts.push(chunk);
+
+    const blob = new Blob(parts, {type:"text/csv"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ble_voltage_${new Date().toISOString().replaceAll(":","-")}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  // ====== Diagnostics parser ======
+  // v7 firmware sends slave_latency = 0, so it falls into the "SL=0" path.
+  function parseDiag(dataView){
+    if (dataView.byteLength < 6) return;
+    const ci_units = dataView.getUint16(0, true);
+    const mtu      = dataView.getUint16(2, true);
+    const ci_ms_x10= dataView.getUint16(4, true);
+    const ci_ms = ci_ms_x10 / 10.0;
+    let sl = 0;
+    if (dataView.byteLength >= 8) sl = dataView.getUint16(6, true);
+
+    const eff_ms = ci_ms * (1 + sl);
+    if (sl > 0){
+      diagTextEl.textContent = `CI:${ci_ms.toFixed(1)}ms, SL=${sl}, Eff:${Math.round(eff_ms)}ms, MTU:${mtu}`;
+    } else {
+      const status = (mtu >= 200) ? "OK" : "LOW MTU";
+      diagTextEl.textContent = `CI:${ci_ms.toFixed(1)}ms, MTU:${mtu} (${status})`;
+    }
+  }
+
+  // ====== BLE ======
+  let device = null;
+  let server = null;
+  let service = null;
+  let voltageChar = null;
+  let diagChar = null;
+
+  let packetCount = 0;
+  const lenHist = new Map();
+
+  function recordNotifLen(n){
+    lenHist.set(n, (lenHist.get(n) || 0) + 1);
+    let bestLen = null, bestCount = -1;
+    for (const [k,v] of lenHist.entries()){
+      if (v > bestCount){ bestCount = v; bestLen = k; }
+    }
+    notifSizeEl.textContent = (bestLen === null) ? "--" : `${bestLen}B`;
+  }
+
+  function resetState(){
+    rxBuf = new Uint8Array(0);
+    tAll.length = 0; vAll.length = 0; pAll.length = 0;
+    baseline = null;
+    packetCount = 0;
+    totalSamples = 0;
+    lenHist.clear();
+    notifSizeEl.textContent = "--";
+    packetCountEl.textContent = "0";
+    heldCountEl.textContent = "0";
+    rateHz.textContent = "0";
+    lastRateCheck = performance.now();
+    lastSampleCount = 0;
+    diagTextEl.textContent = "Interval: --";
+  }
+
+  function onDisconnected(){
+    setStatus("bad", "Disconnected");
+    btnConnect.disabled = false;
+    btnDisconnect.disabled = true;
+  }
+
+  async function connect(){
+    if (!navigator.bluetooth){
+      alert("Web Bluetooth not available. Use Chrome on Android (and HTTPS).\n\nNOTE: iOS Safari does not support Web Bluetooth.");
+      return;
+    }
+
+    setStatus("warn", "Opening BLE chooser…");
+
+    const prefix = (namePrefixInput?.value || "").trim();
+    const options = prefix
+      ? { filters: [{ namePrefix: prefix }], optionalServices: [SERVICE_UUID] }
+      : { acceptAllDevices: true, optionalServices: [SERVICE_UUID] };
+
+    device = await navigator.bluetooth.requestDevice(options);
+    device.addEventListener("gattserverdisconnected", onDisconnected);
+
+    setStatus("warn", "Connecting…");
+    server = await device.gatt.connect();
+
+    setStatus("warn", "Getting service…");
+    service = await server.getPrimaryService(SERVICE_UUID);
+
+    setStatus("warn", "Getting characteristics…");
+    voltageChar = await service.getCharacteristic(VOLTAGE_CHAR_UUID);
+
+    try {
+      diagChar = await service.getCharacteristic(DIAG_CHAR_UUID);
+    } catch (_e) {
+      diagChar = null;
+    }
+
+    resetState();
+
+    setStatus("warn", "Subscribing…");
+    await voltageChar.startNotifications();
+    voltageChar.addEventListener("characteristicvaluechanged", (evt) => {
+      const dv = evt.target.value;
+      const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+      recordNotifLen(bytes.length);
+      appendToRxBuf(bytes);
+
+      const before = totalSamples;
+      parseFramesFromRxBuf();
+      const added = totalSamples - before;
+      if (added > 0){
+        const addedPackets = Math.floor(added / SAMPLES_PER_PACKET);
+        if (addedPackets > 0){
+          packetCount += addedPackets;
+          packetCountEl.textContent = String(packetCount);
+          heldCountEl.textContent = String(tAll.length);
+        }
+      }
+    });
+
+    if (diagChar){
+      try {
+        await diagChar.startNotifications();
+        diagChar.addEventListener("characteristicvaluechanged", (evt) => {
+          parseDiag(evt.target.value);
+        });
+        setTimeout(async () => {
+          try {
+            if (diagChar && device?.gatt?.connected){
+              const dv = await diagChar.readValue();
+              parseDiag(dv);
+            }
+          } catch (_e) {}
+        }, 1500);
+      } catch (_e) {}
+    }
+
+    setStatus("ok", `Connected: ${device.name || "BLE device"}`);
+    btnConnect.disabled = true;
+    btnDisconnect.disabled = false;
+    btnClear.disabled = false;
+    btnSave.disabled = false;
+
+    requestAnimationFrame(draw);
+  }
+
+  async function disconnect(){
+    try{ if (voltageChar) { try{ await voltageChar.stopNotifications(); }catch(_e){} } }catch(_e){}
+    try{ if (diagChar)    { try{ await diagChar.stopNotifications(); }catch(_e){} } }catch(_e){}
+    try{ if (device && device.gatt.connected) device.gatt.disconnect(); }catch(_e){}
+
+    device = null; server = null; service = null; voltageChar = null; diagChar = null;
+    onDisconnected();
+  }
+
+  function clearData(){
+    resetState();
+  }
+
+  // ====== Theme ======
+  btnTheme.addEventListener("click", () => {
+    const cur = document.body.getAttribute("data-theme");
+    document.body.setAttribute("data-theme", cur === "dark" ? "light" : "dark");
+  });
+
+  // ====== Buttons ======
+  btnConnect.addEventListener("click", async () => {
+    try{
+      await connect();
+    }catch(err){
+      console.error(err);
+      setStatus("bad", "Failed");
+      alert(String(err?.message || err));
+      btnConnect.disabled = false;
+      btnDisconnect.disabled = true;
+    }
+  });
+  btnDisconnect.addEventListener("click", disconnect);
+  btnClear.addEventListener("click", clearData);
+  btnSave.addEventListener("click", downloadCSV);
+
+  setStatus("bad", "Disconnected");
+
+  window.addEventListener("resize", () => {
+    resizeCanvasToDisplaySize(canvasRaw);
+    resizeCanvasToDisplaySize(canvasProc);
+  });
+})();
+</script>
+</body>
+</html>
